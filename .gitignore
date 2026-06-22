@@ -1,0 +1,14 @@
+node_modules/
+dist/
+*.log
+*.tsbuildinfo
+
+# scratch dirs for extracted map files
+work/
+tmp/
+
+# don't commit maps (often copyrighted / large)
+*.w3x
+*.w3m
+*.w3n
+*.mpq
