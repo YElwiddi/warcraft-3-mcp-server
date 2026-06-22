@@ -35,7 +35,8 @@ import { readTerrain } from './terrain.js';
 import { readTriggers } from './triggers.js';
 import { readImports } from './imports.js';
 import { listDoodads, placeDoodad, modifyDoodads, deleteDoodads } from './doodads.js';
-import { createObject, addTrigger } from './authoring.js';
+import { createObject } from './authoring.js';
+import { setDurableScript } from './durable.js';
 import { openInEditor, testMap } from './editor.js';
 import { buildOverview } from './overview.js';
 
@@ -66,7 +67,36 @@ function fail(err: unknown) {
   return { content: [{ type: 'text' as const, text: `Error: ${text}` }], isError: true };
 }
 
-const server = new McpServer({ name: 'wc3-mcp', version: '0.1.0' });
+const server = new McpServer(
+  { name: 'wc3-mcp', version: '0.1.0' },
+  {
+    instructions: [
+      'wc3-mcp edits Warcraft III .w3x/.w3m map files directly on disk (offline file surgery; the',
+      'World Editor has no automation API). Orient with wc3_overview first. Most edits (units, doodads,',
+      "objects, regions, strings) write the editor's real data files and coexist with the user's own",
+      'edits. Two rules matter most:',
+      '',
+      'DURABLE GAME LOGIC: always add JASS/Lua via wc3_set_durable_script (wc3_add_trigger is a durable',
+      "alias for it). It stores the code in war3map.wct (the editor's own trigger storage, which",
+      'survives World Editor re-saves and is editable in the Trigger Editor) AND mirrors it into the',
+      'compiled war3map.j so it also runs immediately. Never write game logic into war3map.j alone: the',
+      'editor regenerates that file on every save and would wipe it.',
+      '  - Durable AUTO-RUN needs a custom-text trigger slot. The server CANNOT create one (only the',
+      '    World Editor writes a valid modern war3map.wtg; the bundled parser corrupts it on save). If a',
+      '    map has no slot, tell the user to do this ONCE: World Editor -> Trigger Editor (F4) -> New',
+      '    Trigger -> Edit menu -> Convert to Custom Text -> Save. Then target it with slot:"trigger" and',
+      '    triggerIndex (default 0); name a function InitTrig_<Name> and the editor auto-runs it at init.',
+      '  - slot:"header" (the map-header "Custom Script Code") needs no setup and is durable, but in a',
+      '    JASS map it does NOT auto-run (it holds definitions only) - use it for libraries, or when',
+      '    running immediately via the mirror is enough.',
+      '',
+      'EDIT WITH THE EDITOR CLOSED: the user must close the map in the World Editor before you edit it on',
+      'disk, then reopen to see changes - an open editor keeps its own copy and overwrites yours on its',
+      'next save. Playtesting via wc3_test_map is always safe. Edits default to a "<map>.edited.<ext>"',
+      'copy; pass the source path as outPath to overwrite in place, and keep a backup first.',
+    ].join('\n'),
+  },
+);
 
 server.registerTool(
   'wc3_list_files',
@@ -892,9 +922,17 @@ server.registerTool(
 server.registerTool(
   'wc3_add_trigger',
   {
-    title: 'Add a script trigger',
+    title: 'Add a script trigger (durable)',
     description:
-      'Splice custom JASS/Lua into the map script and optionally wire it to run at map init. `code` is one or more complete function definitions; set `entryFunction` to the name of a zero-arg function in `code` to have it called during initialization. This is the reliable way to make the map DO something new in-game. Note: if the map has a GUI trigger tree and is re-saved in the World Editor, regenerated script may overwrite this; for pure custom-script maps it is fully durable. Saves the map.',
+      'Add new game logic to the map DURABLY. Stores your JASS/Lua as a custom-text trigger body ' +
+      'in war3map.wct (survives World Editor re-saves and is editable in the Trigger Editor) and ' +
+      'mirrors it into the compiled script so it runs immediately. This is a thin alias for ' +
+      'wc3_set_durable_script with slot:"trigger" (index 0): the map must already have at least one ' +
+      'custom-text trigger slot — make one in the editor once (New Trigger → Edit → Convert to ' +
+      'Custom Text) and Save. `code` is complete function definition(s); set entryFunction ' +
+      '(auto-detected as InitTrig_<name>) to run at init. The old non-durable compiled-script-only ' +
+      'write has been removed — for library code on a map with no trigger slot, use ' +
+      'wc3_set_durable_script with slot:"header". Saves the map.',
     inputSchema: {
       mapPath: MAP_PATH,
       code: z.string().describe('Complete JASS/Lua function definition(s) to add'),
@@ -907,7 +945,58 @@ server.registerTool(
   },
   async ({ mapPath, code, entryFunction, outPath }) => {
     try {
-      return await writeTool(mapPath, outPath, (map) => addTrigger(map, { code, entryFunction }));
+      return await writeTool(mapPath, outPath, (map) =>
+        setDurableScript(map, { code, slot: 'trigger', entryFunction }),
+      );
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  'wc3_set_durable_script',
+  {
+    title: 'Set durable script (survives editor re-saves)',
+    description:
+      'Install custom JASS/Lua that BOTH runs now AND survives a re-save in the World Editor — ' +
+      'and shows up there, editable by the user. Unlike wc3_add_trigger (which writes only the ' +
+      'compiled war3map.j and is wiped when the editor regenerates it), this writes the durable ' +
+      'source in war3map.wct and mirrors it into war3map.j, leaving war3map.wtg untouched. ' +
+      'slot:"trigger" stores it as a custom-text trigger body (auto-runs at init, durably) — the ' +
+      'map must already contain at least one custom-text trigger (make one in the editor once, ' +
+      'e.g. named "MCPDurable", and Save); target it with triggerIndex (default 0). slot:"header" ' +
+      'stores it in the map-header "Custom Script Code" (no setup needed). For slot:"trigger", make ' +
+      '`code` define `function InitTrig_<name>` and it is auto-wired to run. Idempotent: repeat ' +
+      'calls replace the prior block rather than duplicating it. Saves the map.',
+    inputSchema: {
+      mapPath: MAP_PATH,
+      code: z.string().describe('Complete JASS/Lua function definition(s) to install durably'),
+      slot: z
+        .enum(['trigger', 'header'])
+        .default('trigger')
+        .describe('"trigger" = custom-text trigger body (durable auto-run); "header" = Custom Script Code (zero setup)'),
+      triggerIndex: z
+        .number()
+        .int()
+        .optional()
+        .describe('Which custom-text trigger slot (0-based) when slot:"trigger". Default 0.'),
+      entryFunction: z
+        .string()
+        .optional()
+        .describe('Zero-arg function in `code` to call at init in the war3map.j mirror; auto-detected as InitTrig_<name> for slot:"trigger"'),
+      mirror: z
+        .boolean()
+        .optional()
+        .describe('Also mirror into war3map.j for immediate effect (default true)'),
+      outPath: OUT_PATH,
+    },
+  },
+  async ({ mapPath, code, slot, triggerIndex, entryFunction, mirror, outPath }) => {
+    try {
+      return await writeTool(mapPath, outPath, (map) =>
+        setDurableScript(map, { code, slot, triggerIndex, entryFunction, mirror }),
+      );
     } catch (e) {
       return fail(e);
     }
