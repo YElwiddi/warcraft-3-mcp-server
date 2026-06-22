@@ -110,8 +110,7 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 | Tool | What it does |
 |---|---|
 | `wc3_create_object` | Make a custom unit/item/ability based on an existing one |
-| `wc3_add_trigger` | Add new game logic to the compiled script (runs now; replaced if you re-save in the editor) |
-| `wc3_set_durable_script` | Add game logic that **survives editor re-saves** and shows up editable in the Trigger Editor |
+| `wc3_set_durable_script` | Add game logic that runs immediately, **survives editor re-saves**, and shows up editable in the Trigger Editor |
 
 ### See your change
 | Tool | What it does |
@@ -124,15 +123,11 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 ## Good to know
 
 - **Your originals are safe** — edits save to a `.edited` copy unless you ask to overwrite.
-- **Triggers / new logic — two ways:**
-  - `wc3_add_trigger` edits the map's compiled script (`war3map.j`). The game runs it directly,
-    but if your map uses the editor's trigger tree and you *re-save it in the World Editor*, the
-    editor rebuilds the script and this added logic is replaced. Good for "apply now & playtest."
-  - `wc3_set_durable_script` is the **durable** option: it stores your JASS/Lua in `war3map.wct`
-    (the editor's own trigger storage) *and* mirrors it into the compiled script — so it runs now
-    **and** survives editor re-saves, appearing in the Trigger Editor where you can edit it later.
-    For the auto-running trigger slot, create one custom-text trigger in the editor first (e.g.
-    name it `MCPDurable`) and save once; the header slot (`slot:"header"`) needs no setup.
+- **Triggers / new logic:** `wc3_set_durable_script` stores your JASS/Lua in `war3map.wct` (the
+  editor's own trigger storage) *and* mirrors it into the map script — so it runs immediately
+  **and** survives editor re-saves, appearing in the Trigger Editor where you can edit it later.
+  For an auto-running trigger, create one custom-text trigger in the editor first (e.g. name it
+  `MCPDurable`) and save once; the header slot (`slot:"header"`) needs no setup.
 - **Very large or protected maps** may have a few parts that can't be read; Claude will tell you
   which part and keep working on the rest.
 - This is **not affiliated with Blizzard Entertainment**. Warcraft III is a trademark of

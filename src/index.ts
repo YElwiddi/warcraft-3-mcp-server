@@ -926,13 +926,12 @@ server.registerTool(
     description:
       'Add new game logic to the map DURABLY. Stores your JASS/Lua as a custom-text trigger body ' +
       'in war3map.wct (survives World Editor re-saves and is editable in the Trigger Editor) and ' +
-      'mirrors it into the compiled script so it runs immediately. This is a thin alias for ' +
+      'mirrors it into the map script so it runs immediately. This is a thin alias for ' +
       'wc3_set_durable_script with slot:"trigger" (index 0): the map must already have at least one ' +
       'custom-text trigger slot — make one in the editor once (New Trigger → Edit → Convert to ' +
       'Custom Text) and Save. `code` is complete function definition(s); set entryFunction ' +
-      '(auto-detected as InitTrig_<name>) to run at init. The old non-durable compiled-script-only ' +
-      'write has been removed — for library code on a map with no trigger slot, use ' +
-      'wc3_set_durable_script with slot:"header". Saves the map.',
+      '(auto-detected as InitTrig_<name>) to run at init. For library code on a map with no trigger ' +
+      'slot, use wc3_set_durable_script with slot:"header". Saves the map.',
     inputSchema: {
       mapPath: MAP_PATH,
       code: z.string().describe('Complete JASS/Lua function definition(s) to add'),
