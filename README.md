@@ -2,7 +2,7 @@
 
 **Edit your Warcraft III maps by just talking to Claude.**
 
-This is a small program (an "MCP server") that connects Claude to your Warcraft III
+This is an MCP server that connects Claude to your Warcraft III
 `.w3x` / `.w3m` map files. Once it's set up, you can say things like:
 
 > *"Add a footman for Player 1 in the middle of the map."*
@@ -80,9 +80,6 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 ---
 
 ## What Claude can do (the tools)
-
-You don't need to call these yourself — Claude picks the right one. This is just so you know
-what's possible.
 
 ### Look at a map
 | Tool | What it does |
