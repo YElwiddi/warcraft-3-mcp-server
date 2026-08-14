@@ -8,6 +8,7 @@ This is an MCP server that connects Claude to your Warcraft III
 > *"Add a footman for Player 1 in the middle of the map."*
 > *"Double the hit points of every grunt."*
 > *"Add a trigger that spawns 5 wolves every 30 seconds, then open the map in the editor."*
+> *"Create a GUI trigger that makes footmen kill grunts on their first attack."*
 
 …and Claude makes the change directly in your map file.
 
@@ -93,7 +94,7 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 | `wc3_read_strings` | Text strings (names, tooltips, quest text) |
 | `wc3_read_regions` / `wc3_read_cameras` / `wc3_read_sounds` | Regions, cameras, sounds |
 | `wc3_read_terrain` | Terrain summary (size, tiles, height) |
-| `wc3_read_triggers` / `wc3_read_imports` | The trigger list and imported files |
+| `wc3_read_triggers` / `wc3_read_imports` | GUI triggers in full (events, conditions, actions) and imported files |
 
 ### Change a map
 | Tool | What it does |
@@ -105,6 +106,7 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 | `wc3_write_objects` | Change unit/item/ability stats |
 | `wc3_set_string` | Change text strings |
 | `wc3_write_script` / `wc3_replace_file` | Replace the script or any internal file |
+| `wc3_add_gui_trigger` / `wc3_modify_gui_trigger` | Create or edit real GUI triggers (visible in the Trigger Editor, survive saves) |
 
 ### Create new things
 | Tool | What it does |
@@ -117,6 +119,26 @@ safe. Tell Claude *"overwrite the original"* if you want it to edit the file in 
 |---|---|
 | `wc3_open_in_editor` | Open the map in the Warcraft III World Editor |
 | `wc3_test_map` | Launch the map in Warcraft III to play it |
+
+---
+
+## GUI triggers (new in 1.1)
+
+Claude can read and edit the **real GUI trigger tree** — the same triggers you see in the
+Trigger Editor (F4).
+
+> *"Change that trigger's ability from War Drums to Bash."*
+> *"Create a GUI trigger that makes footmen kill grunts on their first attack."*
+
+What to know:
+
+- Changes are written to the editor's own trigger data (`war3map.wtg`), so they **show up in
+  the Trigger Editor and survive your saves**.
+- **Safe by design:** before any write, the server proves it can rebuild your map's triggers
+  byte-for-byte. If it can't, it refuses to touch them.
+- After a GUI change, **open the map and Save once** — that's when the editor compiles
+  triggers into the playable script. Then playtest.
+- As with all edits: close the map in the editor first, reopen after.
 
 ---
 

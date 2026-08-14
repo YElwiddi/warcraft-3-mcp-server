@@ -1,6 +1,6 @@
 {
   "name": "wc3-mcp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Model Context Protocol server that lets Claude read and edit Warcraft III (.w3x/.w3m) maps",
   "type": "module",
   "license": "MIT",
@@ -28,6 +28,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "gen:triggerdata": "node scripts/gen_triggerdata.mjs",
     "start": "node dist/index.js",
     "dev": "tsx watch src/index.ts",
     "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"

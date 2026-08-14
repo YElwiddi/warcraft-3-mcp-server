@@ -36,6 +36,13 @@ import { readTriggers } from './triggers.js';
 import { readImports } from './imports.js';
 import { listDoodads, placeDoodad, modifyDoodads, deleteDoodads } from './doodads.js';
 import { createObject } from './authoring.js';
+import {
+  addGuiTrigger,
+  modifyGuiTrigger,
+  type GuiCallSpec,
+  type GuiFunctionSpec,
+  type GuiParamSpec,
+} from './gui-triggers.js';
 import { setDurableScript } from './durable.js';
 import { openInEditor, testMap } from './editor.js';
 import { buildOverview } from './overview.js';
@@ -68,7 +75,7 @@ function fail(err: unknown) {
 }
 
 const server = new McpServer(
-  { name: 'wc3-mcp', version: '0.1.0' },
+  { name: 'wc3-mcp', version: '1.1.0' },
   {
     instructions: [
       'wc3-mcp edits Warcraft III .w3x/.w3m map files directly on disk (offline file surgery; the',
@@ -81,14 +88,20 @@ const server = new McpServer(
       'survives World Editor re-saves and is editable in the Trigger Editor) AND mirrors it into the',
       'compiled war3map.j so it also runs immediately. Never write game logic into war3map.j alone: the',
       'editor regenerates that file on every save and would wipe it.',
-      '  - Durable AUTO-RUN needs a custom-text trigger slot. The server CANNOT create one (only the',
-      '    World Editor writes a valid modern war3map.wtg; the bundled parser corrupts it on save). If a',
+      '  - Durable AUTO-RUN needs a custom-text trigger slot. If a',
       '    map has no slot, tell the user to do this ONCE: World Editor -> Trigger Editor (F4) -> New',
       '    Trigger -> Edit menu -> Convert to Custom Text -> Save. Then target it with slot:"trigger" and',
       '    triggerIndex (default 0); name a function InitTrig_<Name> and the editor auto-runs it at init.',
       '  - slot:"header" (the map-header "Custom Script Code") needs no setup and is durable, but in a',
       '    JASS map it does NOT auto-run (it holds definitions only) - use it for libraries, or when',
       '    running immediately via the mirror is enough.',
+      '',
+      'GUI TRIGGERS: wc3_read_triggers decodes the full tree (events/conditions/actions with their',
+      'parameters). wc3_add_gui_trigger and wc3_modify_gui_trigger edit war3map.wtg durably: changes',
+      'show up in the Trigger Editor and survive its re-saves. A byte-exact round-trip self-check runs',
+      'before every write and refuses maps the parser cannot reproduce, so triggers cannot be corrupted.',
+      'The editor compiles GUI triggers into the map script on its next save - after a GUI edit, tell',
+      'the user to open the map and Save once before playtesting that change.',
       '',
       'EDIT WITH THE EDITOR CLOSED: the user must close the map in the World Editor before you edit it on',
       'disk, then reopen to see changes - an open editor keeps its own copy and overwrites yours on its',
@@ -745,7 +758,10 @@ server.registerTool(
   {
     title: 'Read the trigger tree',
     description:
-      'Inspect the GUI trigger tree (war3map.wtg): categories, variables, and per-trigger metadata (name, enabled, comment, action count). GUI triggers compile to the map script — to change behavior reliably, edit the script (wc3_add_trigger).',
+      'Read the GUI trigger tree (war3map.wtg) in full: categories, variables, and every trigger\'s ' +
+      'events/conditions/actions with decoded parameters, plus custom-text bodies and each ' +
+      'trigger\'s war3map.wct slot (wctIndex). The parameter JSON shapes are exactly what ' +
+      'wc3_add_gui_trigger / wc3_modify_gui_trigger accept, so read → tweak → write back.',
     inputSchema: { mapPath: MAP_PATH },
   },
   async ({ mapPath }) => {
@@ -996,6 +1012,108 @@ server.registerTool(
       return await writeTool(mapPath, outPath, (map) =>
         setDurableScript(map, { code, slot, triggerIndex, entryFunction, mirror }),
       );
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+// ===========================================================================
+// GUI trigger editing (war3map.wtg — durable, editor-visible)
+// ===========================================================================
+const GUI_PARAM: z.ZodType<GuiParamSpec> = z.lazy(() =>
+  z.object({
+    preset: z.string().optional().describe('Editor preset, e.g. "PlayerUnitEventAttacked", "OperatorEqualENE"'),
+    variable: z.string().optional().describe('Variable name as shown in the editor, or a generated global like "gg_unit_hfoo_0000"'),
+    value: z.string().optional().describe('Literal: text, number, or 4-char rawcode like "hfoo"'),
+    call: GUI_CALL.optional().describe('Nested function call, e.g. {"function":"GetTriggerUnit"}'),
+    index: GUI_PARAM.optional().describe('Array index (variable parameters only)'),
+  }),
+);
+const GUI_CALL: z.ZodType<GuiCallSpec> = z.lazy(() =>
+  z.object({
+    function: z.string().describe('TriggerData call name, e.g. "GetUnitTypeId"'),
+    params: z.array(GUI_PARAM).optional(),
+  }),
+);
+const GUI_FUNCTION = z.object({
+  function: z.string().describe('GUI function name from TriggerData, e.g. "KillUnit"'),
+  params: z.array(GUI_PARAM).optional().describe('One entry per parameter; count must match the function'),
+}) as z.ZodType<GuiFunctionSpec>;
+const GUI_FUNCTIONS = z.array(GUI_FUNCTION);
+
+server.registerTool(
+  'wc3_add_gui_trigger',
+  {
+    title: 'Create a GUI trigger (durable)',
+    description:
+      'Create a real GUI trigger in war3map.wtg — it appears in the Trigger Editor, is editable ' +
+      'there, and survives editor re-saves. Events/conditions/actions are given as TriggerData ' +
+      'function names plus parameters ({preset}|{variable}|{value}|{call}); wc3_read_triggers ' +
+      'shows existing triggers in this exact format. Example action — kill the attacked unit: ' +
+      '{"function":"KillUnit","params":[{"call":{"function":"GetTriggerUnit"}}]}. Names and ' +
+      'parameter counts are validated, and a byte-exact round-trip self-check protects the map. ' +
+      'The editor compiles the trigger into the map script on its next save (open + Save once, ' +
+      'then playtest). Saves the map.',
+    inputSchema: {
+      mapPath: MAP_PATH,
+      name: z.string().describe('Trigger name (must not already exist)'),
+      description: z.string().optional().describe('Trigger comment text'),
+      category: z.string().optional().describe('Category name to file it under (default: first category)'),
+      enabled: z.boolean().optional().describe('Default true'),
+      initiallyOff: z.boolean().optional().describe('Start turned off (default false)'),
+      runOnInit: z.boolean().optional().describe('Run on map initialization (default false)'),
+      events: GUI_FUNCTIONS.optional(),
+      conditions: GUI_FUNCTIONS.optional(),
+      actions: GUI_FUNCTIONS.optional(),
+      outPath: OUT_PATH,
+    },
+  },
+  async ({ mapPath, outPath, ...spec }) => {
+    try {
+      return await writeTool(mapPath, outPath, (map) => addGuiTrigger(map, spec));
+    } catch (e) {
+      return fail(e);
+    }
+  },
+);
+
+server.registerTool(
+  'wc3_modify_gui_trigger',
+  {
+    title: 'Modify a GUI trigger (durable)',
+    description:
+      'Edit an existing GUI trigger in war3map.wtg durably (visible in the Trigger Editor, ' +
+      'survives its re-saves). Select by name or by index (wc3_read_triggers order). Ops: rename, ' +
+      'description, enabled, initiallyOff, runOnInit; replaceParamValue swaps a parameter value ' +
+      'everywhere in the trigger (e.g. {"from":"Aakb","to":"AHbh"} to change an ability rawcode); ' +
+      'setEvents/setConditions/setActions replace that whole section (same format wc3_read_triggers ' +
+      'emits). A byte-exact round-trip self-check protects the map. The editor recompiles the map ' +
+      'script on its next save (open + Save once, then playtest). Saves the map.',
+    inputSchema: {
+      mapPath: MAP_PATH,
+      trigger: z.union([z.string(), z.number().int()]).describe('Trigger name, or 0-based index in wc3_read_triggers order'),
+      rename: z.string().optional(),
+      description: z.string().optional(),
+      enabled: z.boolean().optional(),
+      initiallyOff: z.boolean().optional(),
+      runOnInit: z.boolean().optional(),
+      replaceParamValue: z
+        .object({
+          from: z.string().describe('Exact current parameter value (preset/variable/literal), e.g. "Aakb"'),
+          to: z.string().describe('New value, e.g. "AHbh"'),
+        })
+        .optional()
+        .describe('Swap a parameter value everywhere it appears in this trigger'),
+      setEvents: GUI_FUNCTIONS.optional().describe('Replace ALL events with this list'),
+      setConditions: GUI_FUNCTIONS.optional().describe('Replace ALL conditions with this list'),
+      setActions: GUI_FUNCTIONS.optional().describe('Replace ALL actions with this list'),
+      outPath: OUT_PATH,
+    },
+  },
+  async ({ mapPath, outPath, ...spec }) => {
+    try {
+      return await writeTool(mapPath, outPath, (map) => modifyGuiTrigger(map, spec));
     } catch (e) {
       return fail(e);
     }
