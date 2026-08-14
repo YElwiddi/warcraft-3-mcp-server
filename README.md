@@ -130,6 +130,14 @@ Trigger Editor (F4).
 > *"Change that trigger's ability from War Drums to Bash."*
 > *"Create a GUI trigger that makes footmen kill grunts on their first attack."*
 
+Ask for a trigger…
+
+![Asking Claude to add a GUI trigger](docs/usage-claude.png)
+
+…and it's a real trigger, right there in the Trigger Editor:
+
+![The created trigger shown in the World Editor's Trigger Editor](docs/usage-trigger-editor.png)
+
 What to know:
 
 - Changes are written to the editor's own trigger data (`war3map.wtg`), so they **show up in
